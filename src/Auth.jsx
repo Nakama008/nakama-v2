@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { supabase } from './supabaseClient';
 import { User, Lock, Phone, Upload, BadgeCheck, FileText } from 'lucide-react';
+import InstallButton from './InstallButton';
 
 export default function Auth() {
   const [isRegister, setIsRegister] = useState(false);
@@ -288,6 +289,11 @@ export default function Auth() {
             {loading ? 'MEMPROSES...' : isRegister ? 'DAFTAR SEKARANG' : 'MASUK SEKARANG'}
           </button>
         </form>
+
+        {/* Tombol Unduh Aplikasi Android (.APK) & Panduan iPhone */}
+        <div className="mt-4 pt-4 border-t border-white/10">
+          <InstallButton />
+        </div>
       </div>
     </div>
   );

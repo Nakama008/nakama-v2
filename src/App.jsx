@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from './supabaseClient';
 import Auth from './Auth';
+import InstallButton from './InstallButton';
 import {
   Home, Megaphone, Wallet, Users, Send, History, ShieldCheck, LogOut, Settings,
   Upload, CheckCircle2, XCircle, UserCheck, Phone, Landmark, RefreshCw,
@@ -506,7 +507,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#070609] text-white pb-24">
-      {/* Header Atas dengan Foto Profil NAKAMA & Tombol Segarkan */}
+      {/* Header Atas dengan Foto Profil NAKAMA & Tombol Pasang / Segarkan */}
       <header className="sticky top-0 z-30 bg-[#0d0c11]/90 backdrop-blur-md border-b border-white/10 px-4 py-3.5">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
@@ -531,6 +532,8 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <InstallButton compact />
+
             <button
               onClick={handleManualRefresh}
               disabled={refreshing}
