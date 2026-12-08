@@ -187,7 +187,7 @@ export default function Auth() {
                     required
                     value={namaIc}
                     onChange={(e) => setNamaIc(e.target.value)}
-                    placeholder="Contoh: Monkey D. Luffy"
+                    placeholder="Contoh: User_Name"
                     className="w-full bg-[#18161d] border border-white/10 focus:border-[#ff1e8a] rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-zinc-500 outline-none transition"
                   />
                 </div>
@@ -204,7 +204,7 @@ export default function Auth() {
                     required
                     value={noWa}
                     onChange={(e) => setNoWa(e.target.value)}
-                    placeholder="Contoh: 081234567890"
+                    placeholder="Contoh: 081222333444"
                     className="w-full bg-[#18161d] border border-white/10 focus:border-[#ff1e8a] rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-zinc-500 outline-none transition"
                   />
                 </div>
