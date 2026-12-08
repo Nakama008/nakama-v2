@@ -34,10 +34,11 @@ export default function App() {
   const [annTitle, setAnnTitle] = useState('');
   const [annContent, setAnnContent] = useState('');
 
-  // Form Admin (Kas Manual)
-  const [kasType, setKasType] = useState('out');
-  const [kasAmount, setKasAmount] = useState('');
-  const [kasDesc, setKasDesc] = useState('');
+  // Form Admin (Catat Brankas Manual: Pemasukan & Pengeluaran)
+  const [brankasInAmount, setBrankasInAmount] = useState('');
+  const [brankasInDesc, setBrankasInDesc] = useState('');
+  const [brankasOutAmount, setBrankasOutAmount] = useState('');
+  const [brankasOutDesc, setBrankasOutDesc] = useState('');
 
   // Form Pengaturan Akun
   const [newUsername, setNewUsername] = useState('');
@@ -150,19 +151,38 @@ export default function App() {
     };
   };
 
-  // Total Saldo Brankas Saat Ini
-  const totalKas = transactions.reduce((acc, item) => {
-    return item.type === 'in' ? acc + item.amount : acc - item.amount;
-  }, 0);
-
-  // Hitung Saldo Awal & Saldo Akhir Berantai untuk Kartu Histori Brankas
+  // Hitung Saldo Awal, Pemasukan, Pengeluaran, dan Saldo Akhir Berantai untuk Brankas
   const brankasHistoryCards = (() => {
     const chronological = [...transactions].reverse();
     let runningSaldo = 0;
     const calculated = chronological.map((trx) => {
       const saldoAwal = runningSaldo;
-      const pemasukan = trx.type === 'in' ? trx.amount : 0;
-      const pengeluaran = trx.type === 'out' ? trx.amount : 0;
+      const pemasukan =
+        trx.income_amount !== undefined && trx.income_amount !== null
+          ? trx.income_amount
+          : trx.type === 'in'
+          ? trx.amount || 0
+          : 0;
+      const pengeluaran =
+        trx.expense_amount !== undefined && trx.expense_amount !== null
+          ? trx.expense_amount
+          : trx.type === 'out'
+          ? trx.amount || 0
+          : 0;
+
+      const ketMasuk =
+        trx.income_desc && trx.income_desc !== '—'
+          ? trx.income_desc
+          : trx.type === 'in'
+          ? trx.description || '—'
+          : '—';
+      const ketKeluar =
+        trx.expense_desc && trx.expense_desc !== '—'
+          ? trx.expense_desc
+          : trx.type === 'out'
+          ? trx.description || '—'
+          : '—';
+
       const saldoAkhir = saldoAwal + pemasukan - pengeluaran;
       runningSaldo = saldoAkhir;
 
@@ -170,12 +190,18 @@ export default function App() {
         ...trx,
         saldoAwal,
         pemasukan,
+        ketMasuk,
         pengeluaran,
+        ketKeluar,
         saldoAkhir,
       };
     });
-    return calculated.reverse(); // Terbaru paling atas
+    return calculated.reverse();
   })();
+
+  // Total Saldo Brankas Saat Ini
+  const totalKas =
+    brankasHistoryCards.length > 0 ? brankasHistoryCards[0].saldoAkhir : 0;
 
   // Kirim Setoran Kas Anggota
   const handleSendPayment = async (e) => {
@@ -216,7 +242,7 @@ export default function App() {
       alert('Pengajuan setoran kas berhasil dikirim! Menunggu ACC Admin.');
       setAmountInput('1000');
       setProofFile(null);
-      setActiveMenu('beranda');
+      setActiveMenu('histori');
       fetchAllData();
     } catch (err) {
       alert('Gagal mengirim: ' + err.message);
@@ -248,20 +274,19 @@ export default function App() {
     if (!error) fetchAllData();
   };
 
-  // ADMIN: ACC Setoran Kas (Catat ke Brankas beserta Admin Pencatat)
+  // ADMIN: ACC Setoran Kas Anggota (HANYA update status setoran anggota, TIDAK menulis otomatis ke Brankas)
   const handleApprovePayment = async (req) => {
-    await supabase.from('payment_requests').update({ status: 'approved' }).eq('id', req.id);
-    await supabase.from('kas_transactions').insert({
-      type: 'in',
-      amount: req.amount,
-      description: `Setoran Kas: ${req.nama_ic || req.username} (${req.days_covered} hari)`,
-      created_by: profile.id,
-      recorded_by_name: profile.nama_ic || profile.username,
-      recorded_by_role: 'Admin · Pencatat Brankas',
-    });
+    const { error } = await supabase
+      .from('payment_requests')
+      .update({ status: 'approved' })
+      .eq('id', req.id);
 
-    alert(`Setoran ${req.amount.toLocaleString('id-ID')} UIC dari ${req.nama_ic} disetujui!`);
-    fetchAllData();
+    if (!error) {
+      alert(
+        `Setoran ${req.amount.toLocaleString('id-ID')} UIC dari ${req.nama_ic} disetujui! Saldo/tunggakan anggota otomatis ter-update.`
+      );
+      fetchAllData();
+    }
   };
 
   // ADMIN: Tolak Setoran Kas
@@ -308,22 +333,36 @@ export default function App() {
     fetchAllData();
   };
 
-  // ADMIN: Catat Pengeluaran / Pemasukan Brankas Manual
-  const handleManualKas = async (e) => {
+  // ADMIN: Catat Brankas Manual (Pemasukan &/atau Pengeluaran)
+  const handleManualBrankas = async (e) => {
     e.preventDefault();
-    const val = parseInt(kasAmount, 10);
-    if (!val || !kasDesc.trim()) return;
-    await supabase.from('kas_transactions').insert({
-      type: kasType,
-      amount: val,
-      description: kasDesc.trim(),
+    const inVal = parseInt(brankasInAmount, 10) || 0;
+    const outVal = parseInt(brankasOutAmount, 10) || 0;
+
+    if (inVal <= 0 && outVal <= 0) {
+      return alert('Isi minimal salah satu nominal Pemasukan atau Pengeluaran.');
+    }
+
+    const { error } = await supabase.from('kas_transactions').insert({
+      type: inVal >= outVal ? 'in' : 'out',
+      amount: inVal > 0 ? inVal : outVal,
+      description: brankasInDesc.trim() || brankasOutDesc.trim() || 'Catatan Brankas',
+      income_amount: inVal,
+      income_desc: inVal > 0 ? brankasInDesc.trim() || '—' : '—',
+      expense_amount: outVal,
+      expense_desc: outVal > 0 ? brankasOutDesc.trim() || '—' : '—',
       created_by: profile.id,
       recorded_by_name: profile.nama_ic || profile.username,
       recorded_by_role: 'Admin · Pencatat Brankas',
     });
-    setKasAmount('');
-    setKasDesc('');
-    alert('Catatan brankas berhasil disimpan!');
+
+    if (error) return alert('Gagal menyimpan catatan brankas: ' + error.message);
+
+    setBrankasInAmount('');
+    setBrankasInDesc('');
+    setBrankasOutAmount('');
+    setBrankasOutDesc('');
+    alert('Catatan brankas berhasil ditambahkan!');
     fetchAllData();
   };
 
@@ -491,7 +530,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Tombol Segarkan */}
             <button
               onClick={handleManualRefresh}
               disabled={refreshing}
@@ -861,170 +899,34 @@ export default function App() {
           </div>
         )}
 
-        {/* MENU HISTORI BRANKAS (TRANSPARAN UNTUK SEMUA ANGGOTA & ADMIN) */}
-        {activeMenu === 'riwayat' && (
-          <div className="space-y-6">
-            {/* Header & Daftar Kartu Histori Brankas */}
-            <div className="bg-[#111015] border border-white/10 rounded-3xl p-5 sm:p-6">
-              <div className="flex items-start justify-between gap-3 mb-5">
-                <div>
-                  <span className="text-[10px] font-extrabold tracking-widest text-[#ff4da6] uppercase block">
-                    CATATAN KAS BERSAMA
-                  </span>
-                  <div className="flex items-center gap-2 mt-1">
-                    <Landmark className="w-6 h-6 text-[#ff1e8a]" />
-                    <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-                      Histori Brankas
-                    </h2>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleManualRefresh}
-                    disabled={refreshing}
-                    className="text-xs font-bold bg-white/5 hover:bg-[#ff1e8a]/20 text-zinc-300 hover:text-[#ff4da6] px-3 py-1.5 rounded-full border border-white/10 flex items-center gap-1.5 transition cursor-pointer"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${refreshing ? 'animate-spin' : ''}`} />
-                    Segarkan
-                  </button>
-                  <span className="text-xs font-bold bg-[#ff1e8a]/20 text-[#ff4da6] border border-[#ff1e8a]/40 px-3 py-1.5 rounded-full">
-                    {brankasHistoryCards.length} catatan
-                  </span>
-                </div>
-              </div>
-
-              {brankasHistoryCards.length === 0 ? (
-                <p className="text-xs text-zinc-500">Belum ada catatan mutasi brankas.</p>
-              ) : (
-                <div className="space-y-4">
-                  {brankasHistoryCards.map((item) => (
-                    <div
-                      key={item.id}
-                      className="bg-[#16131c] border border-[#ff1e8a]/25 rounded-2xl p-4 sm:p-5 space-y-4"
-                    >
-                      {/* Baris Atas: Profil Pencatat + Tanggal/Jam */}
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#ff1e8a] to-[#9b1155] flex items-center justify-center font-black text-[10px] text-black border border-white/20 shrink-0">
-                            ADM
-                          </div>
-                          <div>
-                            <p className="font-bold text-sm text-white leading-tight">
-                              {item.recorded_by_name || 'Admin NAKAMA'}
-                            </p>
-                            <p className="text-[11px] text-zinc-400">
-                              {item.recorded_by_role || 'Admin · Pencatat Brankas'}
-                            </p>
-                          </div>
-                        </div>
-
-                        <span className="text-[11px] text-zinc-400 text-right shrink-0">
-                          {new Date(item.created_at).toLocaleDateString('id-ID', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                          })}
-                          ,{' '}
-                          {new Date(item.created_at).toLocaleTimeString('id-ID', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-
-                      {/* Grid 4 Kotak Rincian Saldo */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {/* Kotak 1: SALDO AWAL */}
-                        <div className="bg-[#0e0c12] border border-white/10 rounded-xl p-3.5">
-                          <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
-                            SALDO AWAL
-                          </p>
-                          <p className="text-base font-black text-white mt-1">
-                            {item.saldoAwal.toLocaleString('id-ID')} UIC
-                          </p>
-                        </div>
-
-                        {/* Kotak 2: PEMASUKAN */}
-                        <div className="bg-[#0e0c12] border border-white/10 rounded-xl p-3.5">
-                          <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
-                            PEMASUKAN
-                          </p>
-                          <p
-                            className={`text-base font-black mt-1 ${
-                              item.pemasukan > 0 ? 'text-[#ff1e8a]' : 'text-zinc-500'
-                            }`}
-                          >
-                            {item.pemasukan > 0
-                              ? `+ ${item.pemasukan.toLocaleString('id-ID')} UIC`
-                              : '+ 0'}
-                          </p>
-                          <p className="text-[11px] text-zinc-400 mt-0.5 truncate">
-                            {item.pemasukan > 0 ? item.description : '—'}
-                          </p>
-                        </div>
-
-                        {/* Kotak 3: PENGELUARAN */}
-                        <div className="bg-[#0e0c12] border border-white/10 rounded-xl p-3.5">
-                          <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
-                            PENGELUARAN
-                          </p>
-                          <p
-                            className={`text-base font-black mt-1 ${
-                              item.pengeluaran > 0 ? 'text-red-400' : 'text-red-400/80'
-                            }`}
-                          >
-                            {item.pengeluaran > 0
-                              ? `- ${item.pengeluaran.toLocaleString('id-ID')} UIC`
-                              : '- 0'}
-                          </p>
-                          <p className="text-[11px] text-zinc-400 mt-0.5 truncate">
-                            {item.pengeluaran > 0 ? item.description : '—'}
-                          </p>
-                        </div>
-
-                        {/* Kotak 4: TOTAL SALDO AKHIR */}
-                        <div className="bg-[#0e0c12] border border-[#ff1e8a]/45 rounded-xl p-3.5 shadow-[inset_0_0_20px_rgba(255,30,138,0.08)]">
-                          <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
-                            TOTAL SALDO AKHIR
-                          </p>
-                          <p className="text-base font-black text-[#ff4da6] mt-1">
-                            {item.saldoAkhir.toLocaleString('id-ID')} UIC
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Status Pengajuan Setoran Pribadi (Khusus Anggota Biasa) */}
-            {!isAdmin && (
-              <div className="bg-[#111015] border border-white/10 rounded-3xl p-6">
-                <h2 className="text-base font-black mb-1">Status Pengajuan Setoran Saya</h2>
+        {/* MENU 1: HISTORI SETORAN PRIBADI (KHUSUS HISTORI ANGGOTA / ADMIN) */}
+        {activeMenu === 'histori' && (
+          <div className="bg-[#111015] border border-white/10 rounded-3xl p-6">
+            {isAdmin ? (
+              <>
+                <h2 className="text-lg font-black mb-1">Histori Setoran Semua Anggota</h2>
                 <p className="text-xs text-zinc-400 mb-4">
-                  Riwayat pengajuan setoran kas pribadi beserta status ACC dari Admin.
+                  Seluruh riwayat pengajuan setoran kas harian dari para anggota.
                 </p>
-                {myPersonalHistory.length === 0 ? (
-                  <p className="text-xs text-zinc-500">Kamu belum memiliki riwayat setoran.</p>
+                {requests.length === 0 ? (
+                  <p className="text-xs text-zinc-500">Belum ada riwayat setoran kas anggota.</p>
                 ) : (
                   <div className="space-y-3">
-                    {myPersonalHistory.map((item) => (
+                    {requests.map((item) => (
                       <div
                         key={item.id}
-                        className="bg-[#18161d] border border-white/5 rounded-2xl p-4 flex items-center justify-between"
+                        className="bg-[#18161d] border border-white/5 rounded-2xl p-4 flex items-center justify-between gap-3"
                       >
                         <div>
                           <p className="text-xs font-bold text-white">
-                            Setoran {item.amount.toLocaleString('id-ID')} UIC ({item.days_covered} hari)
+                            {item.nama_ic || item.username} — {item.amount.toLocaleString('id-ID')} UIC ({item.days_covered} hari)
                           </p>
                           <p className="text-[10px] text-zinc-500 mt-0.5">
                             {new Date(item.created_at).toLocaleString('id-ID')}
                           </p>
                         </div>
                         <span
-                          className={`text-[10px] font-bold px-2.5 py-1 rounded-full uppercase ${
+                          className={`text-[10px] font-bold px-2.5 py-1 rounded-full uppercase shrink-0 ${
                             item.status === 'approved'
                               ? 'bg-emerald-500/20 text-emerald-300'
                               : item.status === 'rejected'
@@ -1042,6 +944,186 @@ export default function App() {
                     ))}
                   </div>
                 )}
+              </>
+            ) : (
+              <>
+                <h2 className="text-lg font-black mb-1">Histori Setoran Saya</h2>
+                <p className="text-xs text-zinc-400 mb-4">
+                  Riwayat pengajuan setoran kas pribadi kamu beserta status ACC Admin.
+                </p>
+                {myPersonalHistory.length === 0 ? (
+                  <p className="text-xs text-zinc-500">Kamu belum memiliki riwayat setoran kas.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {myPersonalHistory.map((item) => (
+                      <div
+                        key={item.id}
+                        className="bg-[#18161d] border border-white/5 rounded-2xl p-4 flex items-center justify-between gap-3"
+                      >
+                        <div>
+                          <p className="text-xs font-bold text-white">
+                            Setoran {item.amount.toLocaleString('id-ID')} UIC ({item.days_covered} hari)
+                          </p>
+                          <p className="text-[10px] text-zinc-500 mt-0.5">
+                            {new Date(item.created_at).toLocaleString('id-ID')}
+                          </p>
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold px-2.5 py-1 rounded-full uppercase shrink-0 ${
+                            item.status === 'approved'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : item.status === 'rejected'
+                              ? 'bg-red-500/20 text-red-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                          }`}
+                        >
+                          {item.status === 'approved'
+                            ? 'DISETUJUI'
+                            : item.status === 'rejected'
+                            ? 'DITOLAK'
+                            : 'MENUNGGU ACC'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* MENU 2: BRANKAS (TERPISAH DARI HISTORI — HANYA CATATAN MANUAL ADMIN) */}
+        {activeMenu === 'brankas' && (
+          <div className="bg-[#111015] border border-white/10 rounded-3xl p-5 sm:p-6">
+            <div className="flex items-start justify-between gap-3 mb-5">
+              <div>
+                <span className="text-[10px] font-extrabold tracking-widest text-[#ff4da6] uppercase block">
+                  CATATAN KAS BERSAMA
+                </span>
+                <div className="flex items-center gap-2 mt-1">
+                  <Landmark className="w-6 h-6 text-[#ff1e8a]" />
+                  <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+                    Histori Brankas
+                  </h2>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleManualRefresh}
+                  disabled={refreshing}
+                  className="text-xs font-bold bg-white/5 hover:bg-[#ff1e8a]/20 text-zinc-300 hover:text-[#ff4da6] px-3 py-1.5 rounded-full border border-white/10 flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <RefreshCw className={`w-3 h-3 ${refreshing ? 'animate-spin' : ''}`} />
+                  Segarkan
+                </button>
+                <span className="text-xs font-bold bg-[#ff1e8a]/20 text-[#ff4da6] border border-[#ff1e8a]/40 px-3 py-1.5 rounded-full">
+                  {brankasHistoryCards.length} catatan
+                </span>
+              </div>
+            </div>
+
+            {brankasHistoryCards.length === 0 ? (
+              <p className="text-xs text-zinc-500">Belum ada catatan brankas yang dimasukkan Admin.</p>
+            ) : (
+              <div className="space-y-4">
+                {brankasHistoryCards.map((item) => (
+                  <div
+                    key={item.id}
+                    className="bg-[#16131c] border border-[#ff1e8a]/25 rounded-2xl p-4 sm:p-5 space-y-4"
+                  >
+                    {/* Profil Pencatat + Tanggal/Jam */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#ff1e8a] to-[#9b1155] flex items-center justify-center font-black text-[10px] text-black border border-white/20 shrink-0">
+                          ADM
+                        </div>
+                        <div>
+                          <p className="font-bold text-sm text-white leading-tight">
+                            {item.recorded_by_name || 'Admin NAKAMA'}
+                          </p>
+                          <p className="text-[11px] text-zinc-400">
+                            {item.recorded_by_role || 'Admin · Pencatat Brankas'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="text-[11px] text-zinc-400 text-right shrink-0">
+                        {new Date(item.created_at).toLocaleDateString('id-ID', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                        ,{' '}
+                        {new Date(item.created_at).toLocaleTimeString('id-ID', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+
+                    {/* Grid 4 Kotak Rincian Saldo */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {/* 1. SALDO AWAL */}
+                      <div className="bg-[#0e0c12] border border-white/10 rounded-xl p-3.5">
+                        <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
+                          SALDO AWAL
+                        </p>
+                        <p className="text-base font-black text-white mt-1">
+                          {item.saldoAwal.toLocaleString('id-ID')} UIC
+                        </p>
+                      </div>
+
+                      {/* 2. PEMASUKAN */}
+                      <div className="bg-[#0e0c12] border border-white/10 rounded-xl p-3.5">
+                        <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
+                          PEMASUKAN
+                        </p>
+                        <p
+                          className={`text-base font-black mt-1 ${
+                            item.pemasukan > 0 ? 'text-[#ff1e8a]' : 'text-zinc-500'
+                          }`}
+                        >
+                          {item.pemasukan > 0
+                            ? `+ ${item.pemasukan.toLocaleString('id-ID')} UIC`
+                            : '+ 0'}
+                        </p>
+                        <p className="text-[11px] text-zinc-400 mt-0.5 truncate">
+                          {item.ketMasuk}
+                        </p>
+                      </div>
+
+                      {/* 3. PENGELUARAN */}
+                      <div className="bg-[#0e0c12] border border-white/10 rounded-xl p-3.5">
+                        <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
+                          PENGELUARAN
+                        </p>
+                        <p
+                          className={`text-base font-black mt-1 ${
+                            item.pengeluaran > 0 ? 'text-red-400' : 'text-red-400/80'
+                          }`}
+                        >
+                          {item.pengeluaran > 0
+                            ? `- ${item.pengeluaran.toLocaleString('id-ID')} UIC`
+                            : '- 0'}
+                        </p>
+                        <p className="text-[11px] text-zinc-400 mt-0.5 truncate">
+                          {item.ketKeluar}
+                        </p>
+                      </div>
+
+                      {/* 4. TOTAL SALDO AKHIR */}
+                      <div className="bg-[#0e0c12] border border-[#ff1e8a]/45 rounded-xl p-3.5 shadow-[inset_0_0_20px_rgba(255,30,138,0.08)]">
+                        <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
+                          TOTAL SALDO AKHIR
+                        </p>
+                        <p className="text-base font-black text-[#ff4da6] mt-1">
+                          {item.saldoAkhir.toLocaleString('id-ID')} UIC
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -1176,8 +1258,72 @@ export default function App() {
         {/* MENU PANEL ADMIN */}
         {activeMenu === 'admin' && isAdmin && (
           <div className="space-y-6">
-            {/* 1. ACC ANGGOTA BARU */}
+            {/* 1. CATAT BRANKAS MANUAL (PEMASUKAN & PENGELUARAN) */}
             <div className="bg-[#111015] border border-[#ff1e8a]/40 rounded-3xl p-6">
+              <div className="flex items-center gap-2 mb-1">
+                <Landmark className="w-5 h-5 text-[#ff1e8a]" />
+                <h2 className="text-base font-black">Catat Mutasi Brankas (Manual Admin)</h2>
+              </div>
+              <p className="text-xs text-zinc-400 mb-4">
+                Saldo Awal & Total Saldo Akhir otomatis dihitung dari catatan sebelumnya. Isi Pemasukan, Pengeluaran, atau keduanya sekaligus.
+              </p>
+
+              <form onSubmit={handleManualBrankas} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-[#18161d] border border-white/10 rounded-2xl p-3.5 space-y-2">
+                    <label className="block text-[11px] font-bold text-[#ff4da6] uppercase">
+                      Pemasukan Brankas (+)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Nominal UIC (kosongkan jika 0)"
+                      value={brankasInAmount}
+                      onChange={(e) => setBrankasInAmount(e.target.value)}
+                      className="w-full bg-[#0e0c12] border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Keterangan pemasukan (misal: pagi)"
+                      value={brankasInDesc}
+                      onChange={(e) => setBrankasInDesc(e.target.value)}
+                      className="w-full bg-[#0e0c12] border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+
+                  <div className="bg-[#18161d] border border-white/10 rounded-2xl p-3.5 space-y-2">
+                    <label className="block text-[11px] font-bold text-red-400 uppercase">
+                      Pengeluaran Brankas (-)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Nominal UIC (kosongkan jika 0)"
+                      value={brankasOutAmount}
+                      onChange={(e) => setBrankasOutAmount(e.target.value)}
+                      className="w-full bg-[#0e0c12] border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Keterangan pengeluaran"
+                      value={brankasOutDesc}
+                      onChange={(e) => setBrankasOutDesc(e.target.value)}
+                      className="w-full bg-[#0e0c12] border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full bg-[#ff1e8a] hover:bg-[#ff3396] text-black font-black text-xs py-3.5 rounded-xl shadow-[0_0_20px_rgba(255,30,138,0.45)] cursor-pointer uppercase"
+                >
+                  SIMPAN KE HISTORI BRANKAS
+                </button>
+              </form>
+            </div>
+
+            {/* 2. ACC ANGGOTA BARU */}
+            <div className="bg-[#111015] border border-white/10 rounded-3xl p-6">
               <div className="flex items-center gap-2 mb-4">
                 <UserCheck className="w-5 h-5 text-[#ff1e8a]" />
                 <h2 className="text-base font-black">
@@ -1239,53 +1385,14 @@ export default function App() {
               )}
             </div>
 
-            {/* 2. ACC PERUBAHAN PROFIL ANGGOTA */}
+            {/* 3. ACC SETORAN KAS ANGGOTA */}
             <div className="bg-[#111015] border border-white/10 rounded-3xl p-6">
-              <h2 className="text-base font-black mb-4">
-                ACC Perubahan Data Anggota ({pendingProfileUpdates.length})
+              <h2 className="text-base font-black mb-1">
+                ACC Setoran Kas Anggota ({pendingPayments.length})
               </h2>
-              {pendingProfileUpdates.length === 0 ? (
-                <p className="text-xs text-zinc-500">Tidak ada pengajuan perubahan profil.</p>
-              ) : (
-                <div className="space-y-3">
-                  {pendingProfileUpdates.map((pu) => (
-                    <div
-                      key={pu.id}
-                      className="bg-[#18161d] border border-white/10 rounded-2xl p-4 space-y-2.5"
-                    >
-                      <p className="text-xs text-zinc-400">
-                        Pengajuan dari <span className="text-white font-bold">@{pu.old_username}</span>
-                      </p>
-                      <div className="text-xs space-y-1 bg-black/40 p-3 rounded-xl">
-                        <p>Nama IC Baru: <span className="text-[#ff4da6] font-bold">{pu.new_nama_ic}</span></p>
-                        <p>Username Baru: <span className="text-[#ff4da6] font-bold">@{pu.new_username}</span></p>
-                        <p>No WA Baru: <span className="text-[#ff4da6] font-bold">{pu.new_no_wa}</span></p>
-                      </div>
-                      <div className="flex gap-2 pt-1">
-                        <button
-                          onClick={() => handleApproveProfileUpdate(pu)}
-                          className="bg-[#ff1e8a] text-black font-bold text-xs px-4 py-2 rounded-xl cursor-pointer"
-                        >
-                          ACC Perubahan
-                        </button>
-                        <button
-                          onClick={() => handleRejectProfileUpdate(pu.id)}
-                          className="bg-red-500/20 text-red-300 font-bold text-xs px-4 py-2 rounded-xl cursor-pointer"
-                        >
-                          Tolak
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* 3. ACC SETORAN KAS */}
-            <div className="bg-[#111015] border border-white/10 rounded-3xl p-6">
-              <h2 className="text-base font-black mb-4">
-                ACC Setoran Kas Masuk ({pendingPayments.length})
-              </h2>
+              <p className="text-xs text-zinc-400 mb-4">
+                ACC di sini otomatis memperbarui status deposit/tunggakan anggota (tidak masuk ke catatan brankas).
+              </p>
               {pendingPayments.length === 0 ? (
                 <p className="text-xs text-zinc-500">Belum ada pengajuan setoran kas baru.</p>
               ) : (
@@ -1333,7 +1440,49 @@ export default function App() {
               )}
             </div>
 
-            {/* 4. KELOLA PENGUMUMAN */}
+            {/* 4. ACC PERUBAHAN PROFIL ANGGOTA */}
+            <div className="bg-[#111015] border border-white/10 rounded-3xl p-6">
+              <h2 className="text-base font-black mb-4">
+                ACC Perubahan Data Anggota ({pendingProfileUpdates.length})
+              </h2>
+              {pendingProfileUpdates.length === 0 ? (
+                <p className="text-xs text-zinc-500">Tidak ada pengajuan perubahan profil.</p>
+              ) : (
+                <div className="space-y-3">
+                  {pendingProfileUpdates.map((pu) => (
+                    <div
+                      key={pu.id}
+                      className="bg-[#18161d] border border-white/10 rounded-2xl p-4 space-y-2.5"
+                    >
+                      <p className="text-xs text-zinc-400">
+                        Pengajuan dari <span className="text-white font-bold">@{pu.old_username}</span>
+                      </p>
+                      <div className="text-xs space-y-1 bg-black/40 p-3 rounded-xl">
+                        <p>Nama IC Baru: <span className="text-[#ff4da6] font-bold">{pu.new_nama_ic}</span></p>
+                        <p>Username Baru: <span className="text-[#ff4da6] font-bold">@{pu.new_username}</span></p>
+                        <p>No WA Baru: <span className="text-[#ff4da6] font-bold">{pu.new_no_wa}</span></p>
+                      </div>
+                      <div className="flex gap-2 pt-1">
+                        <button
+                          onClick={() => handleApproveProfileUpdate(pu)}
+                          className="bg-[#ff1e8a] text-black font-bold text-xs px-4 py-2 rounded-xl cursor-pointer"
+                        >
+                          ACC Perubahan
+                        </button>
+                        <button
+                          onClick={() => handleRejectProfileUpdate(pu.id)}
+                          className="bg-red-500/20 text-red-300 font-bold text-xs px-4 py-2 rounded-xl cursor-pointer"
+                        >
+                          Tolak
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 5. KELOLA PENGUMUMAN */}
             <div className="bg-[#111015] border border-white/10 rounded-3xl p-6">
               <h2 className="text-base font-black mb-4">
                 {editingAnnId ? 'Ubah Pengumuman' : 'Buat Pengumuman Baru'}
@@ -1378,53 +1527,19 @@ export default function App() {
                 </div>
               </form>
             </div>
-
-            {/* 5. CATAT PENGELUARAN / PEMASUKAN BRANKAS */}
-            <div className="bg-[#111015] border border-white/10 rounded-3xl p-6">
-              <h2 className="text-base font-black mb-4">Catat Transaksi Brankas</h2>
-              <form onSubmit={handleManualKas} className="space-y-3">
-                <select
-                  value={kasType}
-                  onChange={(e) => setKasType(e.target.value)}
-                  className="w-full bg-[#18161d] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white"
-                >
-                  <option value="out">Pengeluaran Kas (-)</option>
-                  <option value="in">Pemasukan Lainnya (+)</option>
-                </select>
-                <input
-                  type="number"
-                  placeholder="Nominal UIC"
-                  value={kasAmount}
-                  onChange={(e) => setKasAmount(e.target.value)}
-                  className="w-full bg-[#18161d] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white"
-                />
-                <input
-                  type="text"
-                  placeholder="Keterangan (misal: Beli perlengkapan fam / setor pagi)"
-                  value={kasDesc}
-                  onChange={(e) => setKasDesc(e.target.value)}
-                  className="w-full bg-[#18161d] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white"
-                />
-                <button
-                  type="submit"
-                  className="w-full bg-[#ff1e8a] text-black font-black text-xs py-3 rounded-xl cursor-pointer"
-                >
-                  SIMPAN TRANSAKSI
-                </button>
-              </form>
-            </div>
           </div>
         )}
       </main>
 
-      {/* Navigasi Bawah */}
+      {/* Navigasi Bawah: Histori & Brankas Terpisah */}
       <nav className="fixed bottom-0 left-0 right-0 bg-[#0d0c11]/95 backdrop-blur-md border-t border-white/10 px-1 py-2 z-30">
         <div className="max-w-3xl mx-auto flex justify-around">
           {[
             { id: 'beranda', label: 'Beranda', icon: Home },
             { id: 'setor', label: 'Setor', icon: Send },
             { id: 'anggota', label: isAdmin ? 'Anggota' : 'Profil', icon: Users },
-            { id: 'riwayat', label: 'Brankas', icon: History },
+            { id: 'histori', label: 'Histori', icon: History },
+            { id: 'brankas', label: 'Brankas', icon: Landmark },
             { id: 'pengaturan', label: 'Atur', icon: Settings },
             ...(isAdmin ? [{ id: 'admin', label: 'Admin', icon: ShieldCheck }] : []),
           ].map((item) => {
@@ -1434,7 +1549,7 @@ export default function App() {
               <button
                 key={item.id}
                 onClick={() => setActiveMenu(item.id)}
-                className={`flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl transition cursor-pointer ${
+                className={`flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl transition cursor-pointer ${
                   active ? 'text-[#ff1e8a]' : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >
