@@ -1,462 +1,293 @@
 import { useState } from 'react';
 import { supabase } from './supabaseClient';
+import { User, Lock, Phone, Upload, ShieldCheck, BadgeCheck, FileText } from 'lucide-react';
 
 export default function Auth() {
   const [isRegister, setIsRegister] = useState(false);
-
-  // State Form Login & Daftar
   const [username, setUsername] = useState('');
-  const [confirmUsername, setConfirmUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [namaIc, setNamaIc] = useState('');
   const [noWa, setNoWa] = useState('');
-  const [buktiFile, setBuktiFile] = useState(null);
   const [keteranganBukti, setKeteranganBukti] = useState('');
-
+  const [buktiFile, setBuktiFile] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
+  const [message, setMessage] = useState({ type: '', text: '' });
 
   const formatVirtualEmail = (uname) => {
-    const clean = uname.trim().toLowerCase();
+    const clean = uname.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
     return `${clean}@nakama.fam`;
   };
 
-  const resetForm = () => {
-    setErrorMsg('');
-    setSuccessMsg('');
-    setConfirmUsername('');
-    setPassword('');
-    setConfirmPassword('');
-    setBuktiFile(null);
-    setKeteranganBukti('');
-  };
-
-  const handleSubmit = async (e) => {
+  const handleAuth = async (e) => {
     e.preventDefault();
-    setErrorMsg('');
-    setSuccessMsg('');
+    setMessage({ type: '', text: '' });
     setLoading(true);
 
-    const cleanUsername = username.trim().toLowerCase();
-
     try {
+      const cleanUname = username.trim().toLowerCase();
+      if (!/^[a-z0-9._-]{3,30}$/.test(cleanUname)) {
+        throw new Error('Username harus 3–30 karakter (huruf kecil, angka, titik, _, atau -).');
+      }
+
+      const virtualEmail = formatVirtualEmail(cleanUname);
+
       if (isRegister) {
-        // 1. Validasi Username (3-30 karakter: huruf kecil, angka, titik, _, -)
-        const usernameRegex = /^[a-z0-9._-]{3,30}$/;
-        if (!usernameRegex.test(cleanUsername)) {
-          throw new Error(
-            'Username harus 3–30 karakter (huruf kecil, angka, titik, _, atau -).'
-          );
-        }
+        if (!namaIc.trim()) throw new Error('Nama IC / Karakter wajib diisi.');
+        if (!noWa.trim()) throw new Error('Nomor WhatsApp wajib diisi untuk konfirmasi Admin.');
+        if (password.length < 8) throw new Error('Kata sandi minimal 8 karakter.');
+        if (!buktiFile) throw new Error('Wajib mengunggah screenshot bukti administrasi.');
 
-        if (cleanUsername !== confirmUsername.trim().toLowerCase()) {
-          throw new Error('Ejaan ulangi username tidak sama dengan username di atas.');
-        }
-
-        // 2. Validasi Kata Sandi
-        if (password.length < 8) {
-          throw new Error('Kata sandi minimal 8 karakter.');
-        }
-
-        if (password !== confirmPassword) {
-          throw new Error('Ulangi kata sandi harus sama persis.');
-        }
-
-        // 3. Validasi Nama IC & Nomor WA
-        if (!namaIc.trim()) {
-          throw new Error('Nama karakter / nama IC wajib diisi.');
-        }
-
-        if (!noWa.trim()) {
-          throw new Error('Nomor HP / WhatsApp wajib diisi untuk kontak admin.');
-        }
-
-        // 4. Validasi Screenshot Bukti Administrasi (Maks 2 MB)
-        if (!buktiFile) {
-          throw new Error('Wajib mengunggah screenshot bukti administrasi.');
-        }
-
-        if (buktiFile.size > 2 * 1024 * 1024) {
-          throw new Error('Ukuran gambar maksimal 2 MB. Perkecil ukuran gambar lalu pilih kembali.');
-        }
-
-        // Cek apakah username sudah dipakai anggota lain
-        const { data: existingUser } = await supabase
+        const { data: existing } = await supabase
           .from('profiles')
           .select('username')
-          .eq('username', cleanUsername)
+          .eq('username', cleanUname)
           .maybeSingle();
 
-        if (existingUser) {
-          throw new Error('Username sudah digunakan anggota lain. Silakan pilih username lain.');
-        }
+        if (existing) throw new Error('Username sudah terdaftar, silakan pilih yang lain.');
 
-        // 5. Upload Screenshot Bukti Administrasi ke Bucket 'bukti-kas'
         const fileExt = buktiFile.name.split('.').pop();
-        const fileName = `registrasi_${cleanUsername}_${Date.now()}.${fileExt}`;
+        const fileName = `admin_${cleanUname}_${Date.now()}.${fileExt}`;
 
-        const { error: uploadError } = await supabase.storage
+        const { error: uploadErr } = await supabase.storage
           .from('bukti-kas')
           .upload(fileName, buktiFile);
 
-        if (uploadError) {
-          throw new Error('Gagal mengunggah screenshot bukti: ' + uploadError.message);
-        }
+        if (uploadErr) throw new Error('Gagal upload bukti: ' + uploadErr.message);
 
-        const { data: publicUrlData } = supabase.storage
+        const { data: pubUrl } = supabase.storage
           .from('bukti-kas')
           .getPublicUrl(fileName);
 
-        // 6. Daftarkan ke Supabase Auth (email virtual internal tanpa Gmail)
-        const virtualEmail = formatVirtualEmail(cleanUsername);
-        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+        const { data: authData, error: signUpErr } = await supabase.auth.signUp({
           email: virtualEmail,
           password: password,
         });
 
-        if (signUpError) throw signUpError;
+        if (signUpErr) throw signUpErr;
 
-        // 7. Simpan Profil dengan Status 'pending' (Menunggu ACC Admin Utama)
-        if (signUpData?.user) {
-          const { error: profileError } = await supabase.from('profiles').upsert({
-            id: signUpData.user.id,
-            username: cleanUsername,
+        if (authData.user) {
+          const { error: profErr } = await supabase.from('profiles').insert({
+            id: authData.user.id,
+            username: cleanUname,
             nama_ic: namaIc.trim(),
             no_wa: noWa.trim(),
-            bukti_admin_url: publicUrlData.publicUrl,
-            keterangan_bukti: keteranganBukti.trim() || null,
+            bukti_admin_url: pubUrl.publicUrl,
+            keterangan_bukti: keteranganBukti.trim(),
             role: 'member',
             status: 'pending',
-            balance_days: 0,
-            arrears_days: 0,
           });
 
-          if (profileError) throw profileError;
+          if (profErr) throw profErr;
         }
 
-        // Logout otomatis sampai admin melakukan ACC
         await supabase.auth.signOut();
-        setSuccessMsg(
-          'Pendaftaran berhasil dikirim! Akses baru aktif setelah disetujui admin utama.'
-        );
+        setMessage({
+          type: 'success',
+          text: 'Pendaftaran berhasil dikirim! Tunggu Admin mengecek screenshot & meng-ACC akun kamu.',
+        });
         setIsRegister(false);
-        resetForm();
+        setPassword('');
+        setBuktiFile(null);
       } else {
-        // PROSES LOGIN
-        if (!cleanUsername || !password) {
-          throw new Error('Masukkan username dan kata sandi.');
+        const { data: loginData, error: signInErr } = await supabase.auth.signInWithPassword({
+          email: virtualEmail,
+          password: password,
+        });
+
+        if (signInErr) throw new Error('Username atau kata sandi salah.');
+
+        const { data: profData, error: profFetchErr } = await supabase
+          .from('profiles')
+          .select('status')
+          .eq('id', loginData.user.id)
+          .single();
+
+        if (profFetchErr || !profData) {
+          await supabase.auth.signOut();
+          throw new Error('Data profil tidak ditemukan.');
         }
 
-        const virtualEmail = formatVirtualEmail(cleanUsername);
-        const { data: signInData, error: signInError } =
-          await supabase.auth.signInWithPassword({
-            email: virtualEmail,
-            password: password,
-          });
-
-        if (signInError) {
-          throw new Error('Username atau kata sandi salah.');
-        }
-
-        if (signInData?.user) {
-          const { data: prof } = await supabase
-            .from('profiles')
-            .select('status')
-            .eq('id', signInData.user.id)
-            .single();
-
-          if (prof && prof.status !== 'approved') {
-            await supabase.auth.signOut();
-            throw new Error(
-              'Akun baru berstatus menunggu sampai disetujui admin utama.'
-            );
-          }
+        if (profData.status !== 'approved') {
+          await supabase.auth.signOut();
+          throw new Error('Akun kamu masih menunggu persetujuan (ACC) dari Admin.');
         }
       }
     } catch (err) {
-      setErrorMsg(err.message || 'Terjadi kesalahan saat memproses data.');
+      setMessage({ type: 'error', text: err.message });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#07060a] text-white flex items-center justify-center p-4 py-8 relative overflow-x-hidden">
-      {/* Efek Glow Pink Neon Latar Belakang */}
-      <div className="fixed top-0 left-1/2 -translate-x-1/2 w-[520px] h-[280px] bg-[#ff1e8a]/15 blur-[130px] rounded-full pointer-events-none" />
+    <div className="min-h-screen bg-[#070609] text-white flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden">
+      <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[500px] h-[300px] bg-[#ff1e8a]/20 blur-[120px] rounded-full pointer-events-none" />
 
-      <div className="w-full max-w-md bg-[#110f14] border border-white/10 rounded-3xl p-6 sm:p-8 shadow-[0_0_50px_rgba(255,30,138,0.12)] relative z-10">
-        {/* Header Logo & Identitas Fam */}
-        <div className="flex items-center gap-3.5 mb-6">
-          <div className="w-11 h-11 rounded-2xl bg-[#ff1e8a] flex items-center justify-center font-black text-2xl text-black shadow-[0_0_18px_rgba(255,30,138,0.75)] shrink-0">
-            N
-          </div>
-          <div>
-            <h2 className="font-extrabold tracking-wider text-sm text-white uppercase">
-              NAKAMA FAM WEBSITE
-            </h2>
-            <p className="text-[11px] text-zinc-400 tracking-wide">
-              NAKAMA • Catatan Kas Fam NAKAMA
-            </p>
-          </div>
+      <div className="w-full max-w-md bg-[#111015]/95 border border-white/10 rounded-3xl p-7 shadow-2xl relative z-10">
+        {/* Foto Profil & Judul Keluarga NAKAMA */}
+        <div className="flex flex-col items-center text-center mb-6">
+          <img
+            src="/logo-nakama.png"
+            alt="Logo NAKAMA"
+            className="w-16 h-16 rounded-2xl object-cover border-2 border-[#ff1e8a] shadow-[0_0_25px_rgba(255,30,138,0.55)] mb-3"
+          />
+          <h1 className="text-2xl font-black tracking-wide">
+            NAKAMA <span className="text-[#ff1e8a]">FAMILY</span>
+          </h1>
+          <p className="text-xs text-zinc-400 mt-1">
+            Sistem Kas & Administrasi Keluarga · 1.000 UIC / Hari
+          </p>
         </div>
 
-        {/* Badge Versi */}
-        <div className="inline-flex items-center gap-2 mb-3">
-          <span className="w-2 h-2 rounded-full bg-[#ff1e8a] shadow-[0_0_8px_#ff1e8a]" />
-          <span className="text-[11px] font-bold tracking-widest text-[#ff4da6] uppercase">
-            WEBKAS FAM NAKAMA V2
-          </span>
+        {/* Tab Switcher Masuk / Daftar */}
+        <div className="grid grid-cols-2 bg-[#1a1820] p-1 rounded-2xl mb-6 border border-white/5">
+          <button
+            type="button"
+            onClick={() => { setIsRegister(false); setMessage({ type: '', text: '' }); }}
+            className={`py-2.5 text-xs font-bold rounded-xl transition cursor-pointer ${
+              !isRegister ? 'bg-[#ff1e8a] text-black shadow-[0_0_15px_rgba(255,30,138,0.5)]' : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            Masuk Akun
+          </button>
+          <button
+            type="button"
+            onClick={() => { setIsRegister(true); setMessage({ type: '', text: '' }); }}
+            className={`py-2.5 text-xs font-bold rounded-xl transition cursor-pointer ${
+              isRegister ? 'bg-[#ff1e8a] text-black shadow-[0_0_15px_rgba(255,30,138,0.5)]' : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            Daftar Anggota
+          </button>
         </div>
 
-        {/* Judul Halaman */}
-        {isRegister ? (
-          <>
-            <h1 className="text-3xl sm:text-4xl font-black tracking-tight mb-2">
-              Daftar <span className="text-[#ff1e8a]">anggota</span>
-            </h1>
-            <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed mb-5">
-              Buat akun anggota. Akses baru aktif setelah disetujui admin utama.
-            </p>
-
-            {/* Kotak Urutan Pendaftaran (Persis Seperti Video) */}
-            <div className="bg-[#18151d] border border-white/10 rounded-2xl p-4 mb-6">
-              <p className="text-xs font-bold text-white mb-2">Urutan pendaftaran</p>
-              <ol className="list-decimal list-inside text-xs text-zinc-300 space-y-1">
-                <li>Buat username untuk login</li>
-                <li>Buat kata sandi</li>
-                <li>Isi nama karakter / nama IC</li>
-                <li>Unggah screenshot bukti administrasi di bagian paling bawah</li>
-              </ol>
-            </div>
-          </>
-        ) : (
-          <>
-            <h1 className="text-4xl sm:text-5xl font-black leading-none tracking-tight mb-3">
-              Masuk ke
-              <span className="block text-[#ff1e8a] drop-shadow-[0_0_18px_rgba(255,30,138,0.65)] mt-1">
-                WEBKAS
-              </span>
-            </h1>
-            <p className="text-xs sm:text-sm text-zinc-300 mb-6">
-              Gunakan username dan kata sandi akun kas kamu.
-            </p>
-          </>
-        )}
-
-        {/* Pesan Error & Sukses */}
-        {errorMsg && (
-          <div className="mb-5 p-3.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-200 text-xs leading-relaxed">
-            {errorMsg}
+        {message.text && (
+          <div
+            className={`mb-5 p-3.5 rounded-2xl text-xs font-medium border ${
+              message.type === 'error'
+                ? 'bg-red-500/10 border-red-500/30 text-red-300'
+                : 'bg-pink-500/10 border-[#ff1e8a]/40 text-pink-200'
+            }`}
+          >
+            {message.text}
           </div>
         )}
 
-        {successMsg && (
-          <div className="mb-5 p-3.5 rounded-xl bg-[#ff1e8a]/15 border border-[#ff1e8a]/50 text-pink-200 text-xs leading-relaxed">
-            {successMsg}
-          </div>
-        )}
-
-        {/* FORM INPUT */}
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* 1. Username */}
-          <div>
-            <label className="block text-xs font-bold text-white mb-1.5">
-              Username
-            </label>
-            <input
-              type="text"
-              required
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="username_kamu"
-              className="w-full bg-[#18151d] border border-white/15 focus:border-[#ff1e8a] rounded-xl px-3.5 py-3 text-sm text-white placeholder-zinc-500 outline-none transition"
-            />
-            <p className="text-[11px] text-zinc-400 mt-1.5 leading-relaxed">
-              {isRegister
-                ? 'Username ini akan dipakai untuk login. Gunakan 3–30 karakter: huruf kecil, angka, titik, _, atau -. Username tidak boleh sama dengan anggota lain.'
-                : 'Masukkan username yang kamu gunakan saat mendaftar.'}
-            </p>
-          </div>
-
-          {/* Field Tambahan Khusus Daftar Anggota */}
+        <form onSubmit={handleAuth} className="space-y-4">
           {isRegister && (
             <>
-              {/* 2. Ulangi Username */}
               <div>
-                <label className="block text-xs font-bold text-white mb-1.5">
-                  Ulangi username
+                <label className="block text-xs font-bold text-zinc-200 mb-1.5">
+                  Nama Karakter / Nama IC
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={confirmUsername}
-                  onChange={(e) => setConfirmUsername(e.target.value)}
-                  placeholder="Ketik ulang username dengan tepat"
-                  className="w-full bg-[#18151d] border border-white/15 focus:border-[#ff1e8a] rounded-xl px-3.5 py-3 text-sm text-white placeholder-zinc-500 outline-none transition"
-                />
-                <p className="text-[11px] text-zinc-400 mt-1.5">
-                  Pastikan ejaan sama dengan username di atas.
-                </p>
-              </div>
-            </>
-          )}
-
-          {/* 3. Kata Sandi */}
-          <div>
-            <label className="block text-xs font-bold text-white mb-1.5">
-              Kata sandi
-            </label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimal 8 karakter"
-              className="w-full bg-[#18151d] border border-white/15 focus:border-[#ff1e8a] rounded-xl px-3.5 py-3 text-sm text-white placeholder-zinc-500 outline-none transition"
-            />
-          </div>
-
-          {isRegister && (
-            <>
-              {/* 4. Ulangi Kata Sandi */}
-              <div>
-                <label className="block text-xs font-bold text-white mb-1.5">
-                  Ulangi kata sandi
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Ketik ulang kata sandi"
-                  className="w-full bg-[#18151d] border border-white/15 focus:border-[#ff1e8a] rounded-xl px-3.5 py-3 text-sm text-white placeholder-zinc-500 outline-none transition"
-                />
-                <p className="text-[11px] text-zinc-400 mt-1.5">
-                  Minimal 8 karakter; kedua kata sandi harus sama.
-                </p>
-              </div>
-
-              {/* 5. Nama karakter / nama IC */}
-              <div>
-                <label className="block text-xs font-bold text-white mb-1.5">
-                  Nama karakter / nama IC
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={namaIc}
-                  onChange={(e) => setNamaIc(e.target.value)}
-                  placeholder="Nama karakter di dalam game"
-                  className="w-full bg-[#18151d] border border-white/15 focus:border-[#ff1e8a] rounded-xl px-3.5 py-3 text-sm text-white placeholder-zinc-500 outline-none transition"
-                />
-              </div>
-
-              {/* 6. Nomor HP / WhatsApp */}
-              <div>
-                <label className="block text-xs font-bold text-white mb-1.5">
-                  Nomor HP / WhatsApp
-                </label>
-                <input
-                  type="tel"
-                  required
-                  value={noWa}
-                  onChange={(e) => setNoWa(e.target.value)}
-                  placeholder="Contoh: 081234567890"
-                  className="w-full bg-[#18151d] border border-white/15 focus:border-[#ff1e8a] rounded-xl px-3.5 py-3 text-sm text-white placeholder-zinc-500 outline-none transition"
-                />
-                <p className="text-[11px] text-zinc-400 mt-1.5">
-                  Wajib diisi untuk kontak admin. Tidak ada verifikasi OTP.
-                </p>
-              </div>
-
-              {/* 7. Screenshot bukti administrasi */}
-              <div>
-                <label className="block text-xs font-bold text-white mb-1.5">
-                  Screenshot bukti administrasi
-                </label>
-                <div className="w-full bg-[#18151d] border border-white/15 rounded-xl p-2.5">
+                <div className="relative">
+                  <BadgeCheck className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
+                    type="text"
                     required
-                    onChange={(e) => setBuktiFile(e.target.files[0])}
-                    className="w-full text-xs text-zinc-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-[#ff1e8a] file:text-black hover:file:bg-[#ff3396] cursor-pointer"
+                    value={namaIc}
+                    onChange={(e) => setNamaIc(e.target.value)}
+                    placeholder="Contoh: Monkey D. Luffy"
+                    className="w-full bg-[#18161d] border border-white/10 focus:border-[#ff1e8a] rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-zinc-500 outline-none transition"
                   />
                 </div>
-                <p className="text-[11px] text-zinc-400 mt-1.5 leading-relaxed">
-                  Letakkan bukti administrasi di langkah terakhir. Format JPG, PNG, atau WEBP; maksimal 2 MB. Jika gagal, perkecil ukuran gambar lalu pilih kembali.
-                </p>
               </div>
 
-              {/* 8. Keterangan bukti (opsional) */}
               <div>
-                <label className="block text-xs font-bold text-white mb-1.5">
-                  Keterangan bukti (opsional)
+                <label className="block text-xs font-bold text-zinc-200 mb-1.5">
+                  Nomor WhatsApp Aktif
                 </label>
-                <textarea
-                  rows="3"
-                  value={keteranganBukti}
-                  onChange={(e) => setKeteranganBukti(e.target.value)}
-                  placeholder="Boleh dikosongkan. Contoh: keterangan pembayaran."
-                  className="w-full bg-[#18151d] border border-white/15 focus:border-[#ff1e8a] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none transition"
-                />
-              </div>
-
-              {/* Kotak Peringatan Sebelum Mengirim (Persis Seperti Video) */}
-              <div className="bg-[#18151d] border border-[#ff1e8a]/30 rounded-2xl p-4">
-                <p className="text-xs font-bold text-[#ff1e8a] mb-1">
-                  Sebelum mengirim
-                </p>
-                <p className="text-[11px] text-zinc-300 leading-relaxed">
-                  Periksa kembali username dan kata sandi untuk login. Pendaftaran baru aktif setelah disetujui admin. Screenshot hanya untuk pemeriksaan administrasi dan bukan otomatis saldo atau pembayaran tercatat.
-                </p>
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="tel"
+                    required
+                    value={noWa}
+                    onChange={(e) => setNoWa(e.target.value)}
+                    placeholder="Contoh: 081234567890"
+                    className="w-full bg-[#18161d] border border-white/10 focus:border-[#ff1e8a] rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-zinc-500 outline-none transition"
+                  />
+                </div>
               </div>
             </>
           )}
 
-          {/* Tombol Submit Utama */}
+          <div>
+            <label className="block text-xs font-bold text-zinc-200 mb-1.5">Username</label>
+            <div className="relative">
+              <User className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                required
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="huruf kecil, angka, titik, _, -"
+                className="w-full bg-[#18161d] border border-white/10 focus:border-[#ff1e8a] rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-zinc-500 outline-none transition"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-zinc-200 mb-1.5">Kata sandi</label>
+            <div className="relative">
+              <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Minimal 8 karakter"
+                className="w-full bg-[#18161d] border border-white/10 focus:border-[#ff1e8a] rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-zinc-500 outline-none transition"
+              />
+            </div>
+          </div>
+
+          {isRegister && (
+            <>
+              <div>
+                <label className="block text-xs font-bold text-zinc-200 mb-1.5">
+                  Screenshot Bukti Administrasi (Wajib)
+                </label>
+                <label className="flex flex-col items-center justify-center border-2 border-dashed border-white/15 hover:border-[#ff1e8a] rounded-2xl p-4 cursor-pointer transition bg-[#18161d]/60">
+                  <Upload className="w-5 h-5 text-[#ff1e8a] mb-1.5" />
+                  <span className="text-xs text-zinc-300 text-center">
+                    {buktiFile ? buktiFile.name : 'Pilih foto screenshot bukti'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => setBuktiFile(e.target.files[0])}
+                  />
+                </label>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-zinc-200 mb-1.5">
+                  Keterangan Bukti (Opsional)
+                </label>
+                <div className="relative">
+                  <FileText className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3.5" />
+                  <input
+                    type="text"
+                    value={keteranganBukti}
+                    onChange={(e) => setKeteranganBukti(e.target.value)}
+                    placeholder="Contoh: Sudah bayar uang pangkal ke Admin"
+                    className="w-full bg-[#18161d] border border-white/10 focus:border-[#ff1e8a] rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-zinc-500 outline-none transition"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
           <button
             type="submit"
             disabled={loading}
-            className="w-full mt-2 bg-[#ff1e8a] hover:bg-[#ff3396] text-black font-black tracking-wider text-sm py-3.5 rounded-xl shadow-[0_0_25px_rgba(255,30,138,0.55)] transition disabled:opacity-50 cursor-pointer uppercase"
+            className="w-full bg-[#ff1e8a] hover:bg-[#ff3396] disabled:opacity-50 text-black font-black tracking-wider text-sm py-3.5 rounded-xl shadow-[0_0_25px_rgba(255,30,138,0.5)] transition cursor-pointer mt-2"
           >
-            {loading
-              ? 'MEMPROSES...'
-              : isRegister
-              ? 'KIRIM PENDAFTARAN'
-              : 'MASUK'}
+            {loading ? 'MEMPROSES...' : isRegister ? 'DAFTAR SEKARANG' : 'MASUK SEKARANG'}
           </button>
         </form>
-
-        {/* Tautan Pindah Halaman Masuk / Daftar */}
-        <div className="text-center mt-6 text-xs text-zinc-300">
-          {isRegister ? 'Sudah punya akun?' : 'Belum punya akun?'}{' '}
-          <button
-            type="button"
-            onClick={() => {
-              setIsRegister(!isRegister);
-              resetForm();
-            }}
-            className="text-[#ff1e8a] font-bold hover:underline cursor-pointer"
-          >
-            {isRegister ? 'Kembali masuk' : 'Daftar anggota'}
-          </button>
-        </div>
-
-        {/* Footer */}
-        <div className="border-t border-white/10 mt-6 pt-5">
-          <p className="text-[11px] text-zinc-400 leading-relaxed">
-            Akun baru berstatus menunggu sampai disetujui admin utama. Jangan bagikan kata sandi kepada siapa pun.
-          </p>
-          <p className="text-[11px] text-zinc-500 mt-4">
-            © by Moonveil
-          </p>
-        </div>
       </div>
     </div>
   );

@@ -199,7 +199,6 @@ export default function App() {
     return calculated.reverse();
   })();
 
-  // Total Saldo Brankas Saat Ini
   const totalKas =
     brankasHistoryCards.length > 0 ? brankasHistoryCards[0].saldoAkhir : 0;
 
@@ -274,7 +273,7 @@ export default function App() {
     if (!error) fetchAllData();
   };
 
-  // ADMIN: ACC Setoran Kas Anggota (HANYA update status setoran anggota, TIDAK menulis otomatis ke Brankas)
+  // ADMIN: ACC Setoran Kas Anggota
   const handleApprovePayment = async (req) => {
     const { error } = await supabase
       .from('payment_requests')
@@ -507,13 +506,15 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#070609] text-white pb-24">
-      {/* Header Atas dengan Tombol Segarkan */}
+      {/* Header Atas dengan Foto Profil NAKAMA & Tombol Segarkan */}
       <header className="sticky top-0 z-30 bg-[#0d0c11]/90 backdrop-blur-md border-b border-white/10 px-4 py-3.5">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#ff1e8a] flex items-center justify-center font-black text-lg text-black shadow-[0_0_15px_rgba(255,30,138,0.6)] shrink-0">
-              N
-            </div>
+            <img
+              src="/logo-nakama.png"
+              alt="Logo NAKAMA"
+              className="w-10 h-10 rounded-xl object-cover border border-[#ff1e8a]/70 shadow-[0_0_15px_rgba(255,30,138,0.55)] shrink-0"
+            />
             <div className="truncate">
               <div className="flex items-center gap-2">
                 <h1 className="font-black text-sm tracking-wider">
@@ -556,7 +557,6 @@ export default function App() {
         {/* MENU BERANDA */}
         {activeMenu === 'beranda' && (
           <>
-            {/* Kartu Saldo Brankas & Status Kas Pribadi */}
             <div className="bg-gradient-to-br from-[#17121c] to-[#0f0e13] border border-[#ff1e8a]/30 rounded-3xl p-6 shadow-[0_0_35px_rgba(255,30,138,0.12)]">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold tracking-widest text-[#ff4da6] uppercase">
@@ -899,7 +899,7 @@ export default function App() {
           </div>
         )}
 
-        {/* MENU 1: HISTORI SETORAN PRIBADI (KHUSUS HISTORI ANGGOTA / ADMIN) */}
+        {/* MENU 1: HISTORI SETORAN PRIBADI */}
         {activeMenu === 'histori' && (
           <div className="bg-[#111015] border border-white/10 rounded-3xl p-6">
             {isAdmin ? (
@@ -992,7 +992,7 @@ export default function App() {
           </div>
         )}
 
-        {/* MENU 2: BRANKAS (TERPISAH DARI HISTORI — HANYA CATATAN MANUAL ADMIN) */}
+        {/* MENU 2: BRANKAS */}
         {activeMenu === 'brankas' && (
           <div className="bg-[#111015] border border-white/10 rounded-3xl p-5 sm:p-6">
             <div className="flex items-start justify-between gap-3 mb-5">
@@ -1032,7 +1032,6 @@ export default function App() {
                     key={item.id}
                     className="bg-[#16131c] border border-[#ff1e8a]/25 rounded-2xl p-4 sm:p-5 space-y-4"
                   >
-                    {/* Profil Pencatat + Tanggal/Jam */}
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-3">
                         <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#ff1e8a] to-[#9b1155] flex items-center justify-center font-black text-[10px] text-black border border-white/20 shrink-0">
@@ -1062,9 +1061,7 @@ export default function App() {
                       </span>
                     </div>
 
-                    {/* Grid 4 Kotak Rincian Saldo */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {/* 1. SALDO AWAL */}
                       <div className="bg-[#0e0c12] border border-white/10 rounded-xl p-3.5">
                         <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
                           SALDO AWAL
@@ -1074,7 +1071,6 @@ export default function App() {
                         </p>
                       </div>
 
-                      {/* 2. PEMASUKAN */}
                       <div className="bg-[#0e0c12] border border-white/10 rounded-xl p-3.5">
                         <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
                           PEMASUKAN
@@ -1093,7 +1089,6 @@ export default function App() {
                         </p>
                       </div>
 
-                      {/* 3. PENGELUARAN */}
                       <div className="bg-[#0e0c12] border border-white/10 rounded-xl p-3.5">
                         <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
                           PENGELUARAN
@@ -1112,7 +1107,6 @@ export default function App() {
                         </p>
                       </div>
 
-                      {/* 4. TOTAL SALDO AKHIR */}
                       <div className="bg-[#0e0c12] border border-[#ff1e8a]/45 rounded-xl p-3.5 shadow-[inset_0_0_20px_rgba(255,30,138,0.08)]">
                         <p className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
                           TOTAL SALDO AKHIR
@@ -1258,7 +1252,7 @@ export default function App() {
         {/* MENU PANEL ADMIN */}
         {activeMenu === 'admin' && isAdmin && (
           <div className="space-y-6">
-            {/* 1. CATAT BRANKAS MANUAL (PEMASUKAN & PENGELUARAN) */}
+            {/* 1. CATAT BRANKAS MANUAL */}
             <div className="bg-[#111015] border border-[#ff1e8a]/40 rounded-3xl p-6">
               <div className="flex items-center gap-2 mb-1">
                 <Landmark className="w-5 h-5 text-[#ff1e8a]" />
@@ -1531,7 +1525,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Navigasi Bawah: Histori & Brankas Terpisah */}
+      {/* Navigasi Bawah */}
       <nav className="fixed bottom-0 left-0 right-0 bg-[#0d0c11]/95 backdrop-blur-md border-t border-white/10 px-1 py-2 z-30">
         <div className="max-w-3xl mx-auto flex justify-around">
           {[
