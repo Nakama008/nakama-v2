@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { supabase } from './supabaseClient';
-import { User, Lock, Phone, Upload, ShieldCheck, BadgeCheck, FileText } from 'lucide-react';
+import { User, Lock, Phone, Upload, BadgeCheck, FileText } from 'lucide-react';
 
 export default function Auth() {
   const [isRegister, setIsRegister] = useState(false);
@@ -127,7 +127,7 @@ export default function Auth() {
         {/* Foto Profil & Judul Keluarga NAKAMA */}
         <div className="flex flex-col items-center text-center mb-6">
           <img
-            src="/logo-nakama.png"
+            src="/icon-512.png"
             alt="Logo NAKAMA"
             className="w-16 h-16 rounded-2xl object-cover border-2 border-[#ff1e8a] shadow-[0_0_25px_rgba(255,30,138,0.55)] mb-3"
           />

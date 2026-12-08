@@ -511,7 +511,7 @@ export default function App() {
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src="/logo-nakama.png"
+              src="/icon-512.png"
               alt="Logo NAKAMA"
               className="w-10 h-10 rounded-xl object-cover border border-[#ff1e8a]/70 shadow-[0_0_15px_rgba(255,30,138,0.55)] shrink-0"
             />
