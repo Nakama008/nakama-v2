@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "dev.workers.todaystory23.nakama_v2.twa",
+        "sha256_cert_fingerprints": ["95:DD:7B:F7:20:36:E7:EC:A2:49:EE:B4:7A:6F:37:C1:22:5A:07:5B:66:A8:EA:7E:1A:56:09:16:6F:DE:90:43"]
+      }
+    }]
