@@ -19,7 +19,7 @@ export default defineConfig({
         start_url: '/',
         icons: [
           {
-            src: '/icon-512.png',
+            src: '/icon-192.png',
             sizes: '192x192',
             type: 'image/png',
           },
@@ -32,4 +32,4 @@ export default defineConfig({
       },
     }),
   ],
-});
+})
