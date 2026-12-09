@@ -5,7 +5,7 @@ import InstallButton from './InstallButton';
 import {
   Home, Megaphone, Wallet, Users, Send, History, ShieldCheck, LogOut, Settings,
   Upload, CheckCircle2, XCircle, UserCheck, Phone, Landmark, RefreshCw,
-  Pencil, Trash2, Eye, KeyRound, UserCog, BadgeCheck
+  Pencil, Trash2, Eye, KeyRound, UserCog, BadgeCheck, AlertTriangle
 } from 'lucide-react';
 
 export default function App() {
@@ -504,6 +504,12 @@ export default function App() {
   const pendingPayments = requests.filter((r) => r.status === 'pending');
   const pendingProfileUpdates = profileRequests.filter((p) => p.status === 'pending');
   const myPersonalHistory = requests.filter((r) => r.user_id === profile.id);
+
+  // KELOMPOK ANGGOTA MENUNGGAK >= 5 HARI (>= 5.000 UIC), DIURUTKAN DARI TERBESAR
+  const overdueMembers5Days = approvedMembers
+    .map((m) => ({ ...m, stats: calculateMemberKas(m) }))
+    .filter((m) => m.stats.arrearsDays >= 5 || m.stats.arrearsUic >= 5000)
+    .sort((a, b) => b.stats.arrearsUic - a.stats.arrearsUic);
 
   return (
     <div className="min-h-screen bg-[#070609] text-white pb-24">
@@ -1255,6 +1261,73 @@ export default function App() {
         {/* MENU PANEL ADMIN */}
         {activeMenu === 'admin' && isAdmin && (
           <div className="space-y-6">
+            {/* 0. RADAR TUNGGAKAN >= 5 HARI (>= 5.000 UIC) */}
+            <div className="bg-[#181014] border border-red-500/45 rounded-3xl p-6 shadow-[0_0_25px_rgba(239,68,68,0.12)]">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-5 h-5 text-red-400 shrink-0" />
+                  <h2 className="text-base font-black text-red-300">
+                    Radar Tunggakan ≥ 5 Hari (≥ 5.000 UIC)
+                  </h2>
+                </div>
+                <span className="text-xs font-black bg-red-500/20 text-red-300 border border-red-500/40 px-3 py-1 rounded-full shrink-0">
+                  {overdueMembers5Days.length} orang
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 mb-4">
+                Daftar otomatis anggota dengan tunggakan 5 hari / 5.000 UIC ke atas (diurutkan dari yang terbesar).
+              </p>
+
+              {overdueMembers5Days.length === 0 ? (
+                <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-3.5 text-xs text-emerald-300 font-medium">
+                  Aman! Tidak ada anggota yang menunggak hingga 5 hari (5.000 UIC).
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {overdueMembers5Days.map((om, idx) => (
+                    <div
+                      key={om.id}
+                      className="bg-[#120d10] border border-red-500/30 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-black bg-red-500 text-black px-2 py-0.5 rounded-full">
+                            #{idx + 1}
+                          </span>
+                          <p className="font-bold text-sm text-white">{om.nama_ic}</p>
+                          <span className="text-xs text-zinc-400">(@{om.username})</span>
+                        </div>
+                        <p className="text-xs font-black text-red-400 mt-1">
+                          Nunggak {om.stats.arrearsDays} Hari · {om.stats.arrearsUic.toLocaleString('id-ID')} UIC
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          onClick={() => setSelectedMemberHistory(om)}
+                          className="text-xs font-bold bg-white/5 hover:bg-white/15 text-zinc-200 px-3 py-2 rounded-xl transition cursor-pointer"
+                        >
+                          Histori
+                        </button>
+                        {om.no_wa && om.no_wa !== '-' && (
+                          <a
+                            href={`https://wa.me/${om.no_wa.replace(/^0/, '62').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                              `Halo ${om.nama_ic}, pengingat kas NAKAMA kamu sudah menunggak ${om.stats.arrearsDays} hari (${om.stats.arrearsUic.toLocaleString('id-ID')} UIC). Mohon segera disetor ya.`
+                            )}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs font-black bg-red-500 hover:bg-red-400 text-black px-3.5 py-2 rounded-xl transition"
+                          >
+                            <Phone className="w-3.5 h-3.5" /> Tagih WA
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* 1. CATAT BRANKAS MANUAL */}
             <div className="bg-[#111015] border border-[#ff1e8a]/40 rounded-3xl p-6">
               <div className="flex items-center gap-2 mb-1">
@@ -1546,11 +1619,14 @@ export default function App() {
               <button
                 key={item.id}
                 onClick={() => setActiveMenu(item.id)}
-                className={`flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl transition cursor-pointer ${
+                className={`flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl transition cursor-pointer relative ${
                   active ? 'text-[#ff1e8a]' : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >
                 <Icon className="w-5 h-5" />
+                {item.id === 'admin' && overdueMembers5Days.length > 0 && (
+                  <span className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-red-500" />
+                )}
                 <span className="text-[10px] font-bold">{item.label}</span>
               </button>
             );
